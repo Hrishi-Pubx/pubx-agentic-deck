@@ -1,308 +1,390 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState } from "react";
+import { motion } from "framer-motion";
 
-type CommandResult = {
-  type: "input" | "output" | "thinking" | "diff" | "success" | "error";
-  content: string;
-};
-
-type Scenario = {
+type CLICommand = {
   id: string;
   title: string;
   description: string;
-  prompt: string;
-  commands: CommandResult[];
+  command: string;
+  flags?: { flag: string; description: string }[];
+  example?: string;
+  output?: string;
 };
 
-const SCENARIOS: Scenario[] = [
+type UseCase = {
+  id: string;
+  title: string;
+  description: string;
+  icon: string;
+  commands: CLICommand[];
+};
+
+const USE_CASES: UseCase[] = [
   {
     id: "code-review",
     title: "Automated Code Review",
-    description: "Run AI code review on a PR",
-    prompt: "cursor -p 'Review this code for bugs and security issues' --force",
+    description: "Run AI-powered code reviews on your codebase",
+    icon: "🔍",
     commands: [
-      { type: "input", content: "$ cursor -p 'Review this code for bugs and security issues' --force" },
-      { type: "thinking", content: "Analyzing codebase..." },
-      { type: "thinking", content: "Reading src/auth/login.ts..." },
-      { type: "thinking", content: "Checking for security vulnerabilities..." },
-      { type: "output", content: "## Code Review Report\n\n### Security Issues Found:\n\n**1. SQL Injection Risk** (High)\nFile: src/api/users.ts:45\n```ts\nconst query = `SELECT * FROM users WHERE id = ${userId}`\n```\nFix: Use parameterized queries instead.\n\n**2. Missing Input Validation** (Medium)\nFile: src/auth/login.ts:23\nUser input is passed directly to database without sanitization.\n\n### Recommendations:\n- Add input validation middleware\n- Use prepared statements for all DB queries\n- Implement rate limiting on auth endpoints" },
-      { type: "success", content: "Review complete. 2 issues found." },
+      {
+        id: "review-staged",
+        title: "Review staged changes",
+        description: "Get AI feedback on your staged git changes",
+        command: "cursor -p 'Review the staged changes for bugs, security issues, and code quality' --print",
+        flags: [
+          { flag: "-p, --prompt", description: "The prompt to send to the AI" },
+          { flag: "--print", description: "Print output to stdout instead of applying changes" },
+        ],
+        example: "git add . && cursor -p 'Review staged changes' --print",
+      },
+      {
+        id: "review-file",
+        title: "Review specific file",
+        description: "Get detailed review of a specific file",
+        command: "cursor src/auth/login.ts -p 'Review this file for security vulnerabilities'",
+        flags: [
+          { flag: "[file]", description: "Optional file path to focus the review on" },
+        ],
+      },
+      {
+        id: "review-pr",
+        title: "Review PR changes",
+        description: "Review all changes in a PR branch",
+        command: "git diff main...HEAD | cursor -p 'Review these changes for a PR'",
+        example: "git diff main...feature-branch | cursor -p 'Summarize changes and flag issues'",
+      },
     ],
   },
   {
-    id: "fix-ci",
-    title: "Fix CI Failures",
-    description: "Automatically fix failing tests",
-    prompt: "cursor -p 'Fix the failing tests' --force",
+    id: "ci-automation",
+    title: "CI/CD Automation",
+    description: "Integrate Cursor into your CI pipelines",
+    icon: "🔄",
     commands: [
-      { type: "input", content: "$ cursor -p 'Fix the failing tests' --force" },
-      { type: "thinking", content: "Running test suite..." },
-      { type: "error", content: "FAIL tests/auth.test.ts\n  ✕ should validate email format (15ms)\n  ✕ should hash password correctly (8ms)" },
-      { type: "thinking", content: "Analyzing test failures..." },
-      { type: "thinking", content: "Reading src/utils/validation.ts..." },
-      { type: "output", content: "Found issues:\n1. Email regex is missing TLD validation\n2. Password hash function using deprecated bcrypt rounds" },
-      { type: "diff", content: "--- src/utils/validation.ts\n+++ src/utils/validation.ts\n@@ -5,7 +5,7 @@\n export function validateEmail(email: string) {\n-  const regex = /^[^\\s@]+@[^\\s@]+$/\n+  const regex = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/\n   return regex.test(email)\n }" },
-      { type: "diff", content: "--- src/auth/password.ts\n+++ src/auth/password.ts\n@@ -3,7 +3,7 @@\n import bcrypt from 'bcrypt'\n \n export async function hashPassword(password: string) {\n-  return bcrypt.hash(password, 8)\n+  return bcrypt.hash(password, 12)\n }" },
-      { type: "thinking", content: "Applying fixes..." },
-      { type: "thinking", content: "Running tests again..." },
-      { type: "success", content: "All tests passing! ✓ 2 files modified" },
+      {
+        id: "fix-tests",
+        title: "Fix failing tests",
+        description: "Automatically fix failing tests in CI",
+        command: "cursor -p 'Fix the failing tests' --force",
+        flags: [
+          { flag: "--force", description: "Apply changes without confirmation (for CI)" },
+        ],
+        output: "✓ Fixed 3 failing tests in src/auth.test.ts",
+      },
+      {
+        id: "lint-fix",
+        title: "Fix lint errors",
+        description: "Auto-fix lint issues flagged in CI",
+        command: "npm run lint 2>&1 | cursor -p 'Fix these lint errors' --force",
+        example: "eslint . --format json | cursor -p 'Fix the lint errors shown'",
+      },
+      {
+        id: "type-errors",
+        title: "Fix TypeScript errors",
+        description: "Resolve TypeScript compilation errors",
+        command: "tsc --noEmit 2>&1 | cursor -p 'Fix the TypeScript errors' --force",
+      },
     ],
   },
   {
-    id: "update-docs",
-    title: "Update Documentation",
-    description: "Sync docs with code changes",
-    prompt: "cursor -p 'Update API docs to match implementation' --force",
+    id: "documentation",
+    title: "Documentation Generation",
+    description: "Generate and update documentation automatically",
+    icon: "📝",
     commands: [
-      { type: "input", content: "$ cursor -p 'Update API docs to match implementation' --force" },
-      { type: "thinking", content: "Scanning API endpoints..." },
-      { type: "thinking", content: "Comparing with documentation..." },
-      { type: "output", content: "Documentation gaps found:\n- POST /api/users missing 'role' parameter\n- GET /api/products has new 'category' filter\n- DELETE /api/orders returns different status code" },
-      { type: "diff", content: "--- docs/api/users.md\n+++ docs/api/users.md\n@@ -15,6 +15,7 @@ POST /api/users\n | name     | string | required | User's full name    |\n | email    | string | required | User's email        |\n | password | string | required | Minimum 8 characters|\n+| role     | string | optional | 'user' or 'admin'   |" },
-      { type: "success", content: "Documentation updated. 3 files modified." },
+      {
+        id: "readme-update",
+        title: "Update README",
+        description: "Sync README with code changes",
+        command: "cursor -p 'Update README.md to reflect current codebase structure'",
+      },
+      {
+        id: "api-docs",
+        title: "Generate API docs",
+        description: "Create API documentation from code",
+        command: "cursor src/api/ -p 'Generate OpenAPI documentation for these endpoints' --print > docs/api.yaml",
+        flags: [
+          { flag: "> file", description: "Redirect output to a file" },
+        ],
+      },
+      {
+        id: "changelog",
+        title: "Generate changelog",
+        description: "Create changelog from commit history",
+        command: "git log --oneline -20 | cursor -p 'Generate a changelog entry from these commits' --print",
+      },
     ],
   },
   {
-    id: "secret-audit",
-    title: "Secret Audit",
-    description: "Scan for hardcoded secrets",
-    prompt: "cursor -p 'Audit codebase for secrets' --force --output-format json",
+    id: "scripting",
+    title: "Shell Scripting",
+    description: "Use Cursor in bash scripts and automation",
+    icon: "⚡",
     commands: [
-      { type: "input", content: "$ cursor -p 'Audit codebase for secrets' --force --output-format json" },
-      { type: "thinking", content: "Scanning files for patterns..." },
-      { type: "thinking", content: "Checking environment variables..." },
-      { type: "thinking", content: "Analyzing configuration files..." },
-      { type: "error", content: "⚠️  Potential secrets found!" },
-      { type: "output", content: "{\n  \"findings\": [\n    {\n      \"severity\": \"HIGH\",\n      \"type\": \"API_KEY\",\n      \"file\": \"src/config/stripe.ts\",\n      \"line\": 3,\n      \"match\": \"sk_live_*****\"\n    },\n    {\n      \"severity\": \"MEDIUM\",\n      \"type\": \"DATABASE_URL\",\n      \"file\": \"docker-compose.yml\",\n      \"line\": 12,\n      \"match\": \"postgresql://admin:password123@...\"\n    }\n  ],\n  \"recommendations\": [\n    \"Move secrets to environment variables\",\n    \"Use a secrets manager like Vault\",\n    \"Add files to .gitignore\"\n  ]\n}" },
-      { type: "success", content: "Audit complete. 2 secrets found." },
+      {
+        id: "batch-process",
+        title: "Batch process files",
+        description: "Process multiple files with a loop",
+        command: `for file in src/**/*.ts; do
+  cursor "$file" -p 'Add JSDoc comments to exported functions' --force
+done`,
+      },
+      {
+        id: "git-hook",
+        title: "Pre-commit hook",
+        description: "Run Cursor as a git pre-commit hook",
+        command: `# .git/hooks/pre-commit
+#!/bin/bash
+cursor -p 'Review staged changes for issues' --print
+if [ $? -ne 0 ]; then
+  echo "Code review found issues. Please fix before committing."
+  exit 1
+fi`,
+      },
+      {
+        id: "watch-mode",
+        title: "Watch and process",
+        description: "Process files as they change",
+        command: `# Using fswatch or similar
+fswatch -o src/ | while read; do
+  cursor src/ -p 'Check for any obvious bugs in recent changes' --print
+done`,
+      },
     ],
   },
 ];
 
-export function CursorCLIDemo() {
-  const [selectedScenario, setSelectedScenario] = useState<Scenario>(SCENARIOS[0]);
-  const [isRunning, setIsRunning] = useState(false);
-  const [visibleCommands, setVisibleCommands] = useState<CommandResult[]>([]);
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const terminalRef = useRef<HTMLDivElement>(null);
+const COMMON_FLAGS = [
+  { flag: "-p, --prompt <text>", description: "Prompt to send to the AI" },
+  { flag: "--print", description: "Print output instead of applying changes" },
+  { flag: "--force", description: "Apply changes without confirmation" },
+  { flag: "--json", description: "Output results as JSON" },
+  { flag: "--model <name>", description: "Specify which AI model to use" },
+  { flag: "-h, --help", description: "Show help information" },
+];
 
-  const runScenario = () => {
-    setIsRunning(true);
-    setVisibleCommands([]);
-    setCurrentIndex(0);
-  };
+function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    if (!isRunning || currentIndex >= selectedScenario.commands.length) {
-      if (currentIndex >= selectedScenario.commands.length) {
-        setIsRunning(false);
-      }
-      return;
-    }
-
-    const delay = selectedScenario.commands[currentIndex].type === "thinking" ? 800 :
-                  selectedScenario.commands[currentIndex].type === "diff" ? 1200 : 600;
-
-    const timer = setTimeout(() => {
-      setVisibleCommands((prev) => [...prev, selectedScenario.commands[currentIndex]]);
-      setCurrentIndex((prev) => prev + 1);
-    }, delay);
-
-    return () => clearTimeout(timer);
-  }, [isRunning, currentIndex, selectedScenario.commands]);
-
-  useEffect(() => {
-    if (terminalRef.current) {
-      terminalRef.current.scrollTop = terminalRef.current.scrollHeight;
-    }
-  }, [visibleCommands]);
-
-  const resetDemo = () => {
-    setIsRunning(false);
-    setVisibleCommands([]);
-    setCurrentIndex(0);
+  const copy = () => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   return (
+    <button
+      onClick={copy}
+      className="flex items-center gap-1 rounded-lg bg-violet-500 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-violet-600"
+    >
+      {copied ? (
+        <>
+          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+          </svg>
+          Copied!
+        </>
+      ) : (
+        <>
+          <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184" />
+          </svg>
+          {label}
+        </>
+      )}
+    </button>
+  );
+}
+
+export function CursorCLIDemo() {
+  const [selectedUseCase, setSelectedUseCase] = useState<UseCase>(USE_CASES[0]);
+  const [showFlags, setShowFlags] = useState(false);
+
+  return (
     <div className="space-y-6">
-      {/* Scenario Selector */}
+      {/* Info Banner */}
+      <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/20">
+            <svg className="h-4 w-4 text-violet-500" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 7.5l3 2.25-3 2.25m4.5 0h3m-9 8.25h13.5A2.25 2.25 0 0021 18V6a2.25 2.25 0 00-2.25-2.25H5.25A2.25 2.25 0 003 6v12a2.25 2.25 0 002.25 2.25z" />
+            </svg>
+          </div>
+          <div>
+            <h3 className="font-semibold text-violet-600 dark:text-violet-400">Cursor CLI Reference</h3>
+            <p className="mt-1 text-sm text-violet-600/80 dark:text-violet-400/80">
+              Copy these commands to run in your terminal. The Cursor CLI enables headless AI-powered code operations for automation and scripting.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Use Case Selector */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {SCENARIOS.map((scenario) => (
+        {USE_CASES.map((useCase) => (
           <button
-            key={scenario.id}
-            onClick={() => {
-              setSelectedScenario(scenario);
-              resetDemo();
-            }}
-            className={`rounded-lg border p-3 text-left transition-all ${
-              selectedScenario.id === scenario.id
+            key={useCase.id}
+            onClick={() => setSelectedUseCase(useCase)}
+            className={`rounded-lg border p-4 text-left transition-all ${
+              selectedUseCase.id === useCase.id
                 ? "border-violet-500 bg-violet-500/10"
-                : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
+                : "border-zinc-200 hover:border-violet-500/50 dark:border-zinc-800"
             }`}
           >
-            <div className="text-sm font-semibold text-zinc-900 dark:text-white">
-              {scenario.title}
+            <div className="text-2xl">{useCase.icon}</div>
+            <div className="mt-2 text-sm font-semibold text-zinc-900 dark:text-white">
+              {useCase.title}
             </div>
-            <div className="mt-1 text-xs text-zinc-500">{scenario.description}</div>
+            <div className="mt-1 text-xs text-zinc-500">{useCase.description}</div>
           </button>
         ))}
       </div>
 
-      {/* Command Display */}
-      <div className="rounded-lg border border-zinc-200 bg-zinc-100 p-3 dark:border-zinc-800 dark:bg-zinc-800">
-        <code className="text-sm text-zinc-700 dark:text-zinc-300">
-          {selectedScenario.prompt}
-        </code>
-      </div>
-
-      {/* Terminal */}
-      <div className="overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900">
-        {/* Terminal Header */}
-        <div className="flex items-center gap-2 border-b border-zinc-800 px-4 py-2">
-          <div className="h-3 w-3 rounded-full bg-red-500" />
-          <div className="h-3 w-3 rounded-full bg-amber-500" />
-          <div className="h-3 w-3 rounded-full bg-green-500" />
-          <span className="ml-4 text-sm text-zinc-500">Terminal</span>
+      {/* Commands */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-semibold text-zinc-900 dark:text-white">
+            {selectedUseCase.title}
+          </h3>
+          <span className="text-sm text-zinc-500">{selectedUseCase.commands.length} commands</span>
         </div>
 
-        {/* Terminal Body */}
-        <div ref={terminalRef} className="h-96 overflow-auto p-4 font-mono text-sm">
-          <AnimatePresence>
-            {visibleCommands.map((cmd, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="mb-2"
-              >
-                {cmd.type === "input" && (
-                  <div className="text-green-400">{cmd.content}</div>
-                )}
-                {cmd.type === "thinking" && (
-                  <div className="flex items-center gap-2 text-zinc-500">
-                    <motion.span
-                      animate={{ rotate: 360 }}
-                      transition={{ repeat: Infinity, duration: 1, ease: "linear" }}
-                    >
-                      ⟳
-                    </motion.span>
-                    {cmd.content}
-                  </div>
-                )}
-                {cmd.type === "output" && (
-                  <div className="whitespace-pre-wrap text-zinc-300">{cmd.content}</div>
-                )}
-                {cmd.type === "diff" && (
-                  <div className="mt-2 rounded border border-zinc-700 bg-zinc-800 p-2">
-                    {cmd.content.split("\n").map((line, j) => (
-                      <div
-                        key={j}
-                        className={
-                          line.startsWith("+")
-                            ? "text-green-400"
-                            : line.startsWith("-")
-                            ? "text-red-400"
-                            : line.startsWith("@@")
-                            ? "text-cyan-400"
-                            : "text-zinc-400"
-                        }
-                      >
-                        {line}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {cmd.type === "success" && (
-                  <div className="mt-2 flex items-center gap-2 text-green-400">
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    {cmd.content}
-                  </div>
-                )}
-                {cmd.type === "error" && (
-                  <div className="text-red-400">{cmd.content}</div>
-                )}
-              </motion.div>
-            ))}
-          </AnimatePresence>
-
-          {visibleCommands.length === 0 && (
-            <div className="text-zinc-500">
-              Click "Run Command" to start the simulation...
+        {selectedUseCase.commands.map((cmd, index) => (
+          <motion.div
+            key={cmd.id}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: index * 0.05 }}
+            className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900"
+          >
+            {/* Command Header */}
+            <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-zinc-800">
+              <div>
+                <h4 className="font-semibold text-zinc-900 dark:text-white">{cmd.title}</h4>
+                <p className="mt-0.5 text-sm text-zinc-500">{cmd.description}</p>
+              </div>
+              <CopyButton text={cmd.command} />
             </div>
-          )}
 
-          {isRunning && currentIndex < selectedScenario.commands.length && (
-            <motion.span
-              animate={{ opacity: [0, 1] }}
-              transition={{ repeat: Infinity, duration: 0.8 }}
-              className="inline-block h-4 w-2 bg-green-400"
-            />
-          )}
-        </div>
+            {/* Command Code */}
+            <div className="bg-zinc-900 p-4">
+              <pre className="overflow-x-auto text-sm text-green-400">
+                <code>{cmd.command}</code>
+              </pre>
+            </div>
+
+            {/* Flags & Example */}
+            {(cmd.flags || cmd.example || cmd.output) && (
+              <div className="border-t border-zinc-200 bg-zinc-50 px-4 py-3 dark:border-zinc-800 dark:bg-zinc-800/50">
+                {cmd.flags && (
+                  <div className="mb-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Flags used:</span>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {cmd.flags.map((flag) => (
+                        <span
+                          key={flag.flag}
+                          className="rounded bg-violet-500/10 px-2 py-0.5 text-xs text-violet-600 dark:text-violet-400"
+                          title={flag.description}
+                        >
+                          {flag.flag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {cmd.example && (
+                  <div className="mt-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Example:</span>
+                    <code className="mt-1 block text-xs text-zinc-600 dark:text-zinc-400">{cmd.example}</code>
+                  </div>
+                )}
+                {cmd.output && (
+                  <div className="mt-2">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">Output:</span>
+                    <code className="mt-1 block text-xs text-green-600 dark:text-green-400">{cmd.output}</code>
+                  </div>
+                )}
+              </div>
+            )}
+          </motion.div>
+        ))}
       </div>
 
-      {/* Controls */}
-      <div className="flex gap-3">
+      {/* Common Flags Reference */}
+      <div className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
         <button
-          onClick={runScenario}
-          disabled={isRunning}
-          className="flex items-center gap-2 rounded-lg bg-violet-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-violet-600 disabled:opacity-50"
+          onClick={() => setShowFlags(!showFlags)}
+          className="flex w-full items-center justify-between px-4 py-3"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" />
+          <h4 className="font-semibold text-zinc-900 dark:text-white">Common Flags Reference</h4>
+          <svg
+            className={`h-5 w-5 text-zinc-500 transition-transform ${showFlags ? "rotate-180" : ""}`}
+            fill="none"
+            viewBox="0 0 24 24"
+            strokeWidth={2}
+            stroke="currentColor"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
           </svg>
-          Run Command
         </button>
-        <button
-          onClick={resetDemo}
-          className="flex items-center gap-2 rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
-        >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
-          </svg>
-          Reset
-        </button>
+
+        {showFlags && (
+          <div className="border-t border-zinc-200 p-4 dark:border-zinc-800">
+            <div className="grid gap-3 md:grid-cols-2">
+              {COMMON_FLAGS.map((flag) => (
+                <div key={flag.flag} className="flex items-start gap-2">
+                  <code className="shrink-0 rounded bg-zinc-100 px-2 py-0.5 text-xs text-violet-600 dark:bg-zinc-800 dark:text-violet-400">
+                    {flag.flag}
+                  </code>
+                  <span className="text-sm text-zinc-600 dark:text-zinc-400">{flag.description}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Features Grid */}
+      {/* Quick Start */}
       <div className="grid gap-4 md:grid-cols-3">
         <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-violet-100 text-violet-600 dark:bg-violet-900 dark:text-violet-400">
-              -p
-            </span>
-            Prompt Flag
-          </div>
-          <p className="mt-2 text-sm text-zinc-500">
-            Pass prompts directly for non-interactive use
-          </p>
+          <div className="text-sm font-semibold text-zinc-900 dark:text-white">Interactive Mode</div>
+          <code className="mt-2 block text-xs text-zinc-600 dark:text-zinc-400">
+            cursor
+          </code>
+          <p className="mt-2 text-xs text-zinc-500">Opens Cursor with full UI</p>
         </div>
         <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-violet-100 text-violet-600 dark:bg-violet-900 dark:text-violet-400">
-              --force
-            </span>
-            Force Flag
-          </div>
-          <p className="mt-2 text-sm text-zinc-500">
-            Skip confirmations for automation pipelines
-          </p>
+          <div className="text-sm font-semibold text-zinc-900 dark:text-white">Headless Mode</div>
+          <code className="mt-2 block text-xs text-zinc-600 dark:text-zinc-400">
+            cursor -p &quot;prompt&quot;
+          </code>
+          <p className="mt-2 text-xs text-zinc-500">Run without opening UI</p>
         </div>
         <div className="rounded-lg border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
-            <span className="flex h-6 w-6 items-center justify-center rounded bg-violet-100 text-violet-600 dark:bg-violet-900 dark:text-violet-400">
-              --output
-            </span>
-            Output Format
-          </div>
-          <p className="mt-2 text-sm text-zinc-500">
-            Get JSON, markdown, or plain text output
-          </p>
+          <div className="text-sm font-semibold text-zinc-900 dark:text-white">CI Mode</div>
+          <code className="mt-2 block text-xs text-zinc-600 dark:text-zinc-400">
+            cursor -p &quot;...&quot; --force
+          </code>
+          <p className="mt-2 text-xs text-zinc-500">Auto-apply changes</p>
         </div>
+      </div>
+
+      {/* Pro Tips */}
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+        <h4 className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.189m-1.5.189a6.01 6.01 0 01-1.5-.189m3.75 7.478a12.06 12.06 0 01-4.5 0m3.75 2.383a14.406 14.406 0 01-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 10-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
+          </svg>
+          Pro Tips
+        </h4>
+        <ul className="mt-2 space-y-1 text-sm text-amber-700 dark:text-amber-300">
+          <li>• Pipe output from other commands: <code className="rounded bg-amber-500/20 px-1">git diff | cursor -p &quot;Review&quot;</code></li>
+          <li>• Use <code className="rounded bg-amber-500/20 px-1">--print</code> to preview changes before applying</li>
+          <li>• Set up shell aliases for common workflows</li>
+          <li>• Combine with <code className="rounded bg-amber-500/20 px-1">watch</code> for continuous monitoring</li>
+        </ul>
       </div>
     </div>
   );
