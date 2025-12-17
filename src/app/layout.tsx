@@ -38,7 +38,7 @@ export default function RootLayout({
         )}
         {process.env.NODE_ENV === "development" && (
           <Script
-            src="//unpkg.com/@react-grab/claude-code/dist/client.global.js"
+            src="//unpkg.com/@react-grab/cursor/dist/client.global.js"
             strategy="lazyOnload"
           />
         )}
@@ -95,9 +95,13 @@ export default function RootLayout({
               <footer className="border-t border-zinc-200/50 bg-white/30 backdrop-blur-sm dark:border-zinc-800/50 dark:bg-zinc-950/30">
                 <div className="mx-auto max-w-5xl px-6 py-5 lg:px-12">
                   <div className="flex items-center justify-between text-sm text-zinc-500 dark:text-zinc-400">
-                    <span>Built for local delivery. Sources are linked inline.</span>
+                    <span>
+                      Built for local delivery. Sources are linked inline.
+                    </span>
                     <span className="hidden sm:inline">
-                      <span className="gradient-text font-medium">Pubx Agentic Workflow</span>
+                      <span className="gradient-text font-medium">
+                        Pubx Agentic Workflow
+                      </span>
                     </span>
                   </div>
                 </div>
